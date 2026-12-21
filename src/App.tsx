@@ -27,7 +27,7 @@ type Story = { id: number; author_name: string; caption: string; created_at: str
 const EMOJIS = ['👍', '❤️', '😂', '🔥'];
 
 function initials(text: string) {
-  return (text || 'SC').trim().slice(0, 2).toUpperCase();
+  return (text || 'RB').trim().slice(0, 2).toUpperCase();
 }
 
 export default function App() {
@@ -67,7 +67,7 @@ export default function App() {
     myProfile?.username ||
     user?.user_metadata?.username ||
     (user?.email || 'user').split('@')[0].toLowerCase();
-  const myBio = myProfile?.bio || 'Hey there! I am using Somoy Chat.';
+  const myBio = myProfile?.bio || 'Hey there! I am using RBR Chat.';
 
   useEffect(() => {
     SplashScreen.hide().catch(() => {});
@@ -98,7 +98,7 @@ export default function App() {
         id: currentUser.id,
         display_name: currentUser.user_metadata?.display_name || currentUser.email?.split('@')[0] || 'User',
         username: currentUser.user_metadata?.username || fallbackHandle,
-        bio: 'Hey there! I am using Somoy Chat.',
+        bio: 'Hey there! I am using RBR Chat.',
         updated_at: new Date().toISOString(),
       });
     }
@@ -121,7 +121,7 @@ export default function App() {
           .then(({ data }) => setFriendships((data as Friendship[]) ?? []));
       })
       .subscribe(async (st) => {
-        if (st === 'SUBSCRIBED') await presence.track({ name: myName });
+        if (st === 'SUBRBRIBED') await presence.track({ name: myName });
       });
     return () => {
       supabase.removeChannel(presence);
@@ -347,8 +347,8 @@ export default function App() {
         <div className="auth-page">
           <div className="auth-box">
             <div style={{ textAlign: 'center' }}>
-              <div className="avatar lg">SC</div>
-              <h2 style={{ margin: '12px 0 4px' }}>Somoy Chat Lock</h2>
+              <div className="avatar lg">RB</div>
+              <h2 style={{ margin: '12px 0 4px' }}>RBR Chat Lock</h2>
               <div className="item-sub">অ্যাপ খুলতে আপনার PIN দিন</div>
             </div>
             <input
@@ -599,7 +599,7 @@ export default function App() {
       <div className="topbar">
         <div className="avatar sm">{initials(myName)}</div>
         <div className="topbar-info">
-          <h1>Somoy Chat</h1>
+          <h1>RBR Chat</h1>
           <small>
             <span className="dot" />
             {myName} • অনলাইন: {onlineIds.length || 1}
@@ -789,7 +789,7 @@ export default function App() {
         )}
       </div>
 
-      <div className="nav">
+      <div className="dock-wrap"><nav className="nav">
         <button className={tab === 'chats' ? 'active' : ''} onClick={() => setTab('chats')}>
           Chats
         </button>

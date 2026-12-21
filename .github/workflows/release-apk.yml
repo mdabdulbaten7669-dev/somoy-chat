@@ -1,4 +1,4 @@
-name: Build and Release Somoy Chat APK
+name: Build and Release RBR Chat APK
 
 on:
   push:
@@ -101,18 +101,18 @@ jobs:
             fi
             sleep 25
           done
-          cp app/build/outputs/apk/debug/app-debug.apk ../SomoyChat-v1.0.0.apk
+          cp app/build/outputs/apk/debug/app-debug.apk ../RBR-Chat-v1.0.0.apk
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: SomoyChat-v1.0.0
-          path: SomoyChat-v1.0.0.apk
+          name: RBR-Chat-v1.0.0
+          path: RBR-Chat-v1.0.0.apk
 
       - name: Publish APK to GitHub Releases
         uses: softprops/action-gh-release@v2
         with:
           tag_name: v1.0.0
-          name: Somoy Chat v1.0.0
-          files: SomoyChat-v1.0.0.apk
+          name: RBR Chat v1.0.0
+          files: RBR-Chat-v1.0.0.apk
           generate_release_notes: true

@@ -1,13 +1,5 @@
-﻿{
-  "appId": "com.techsomadhan.somoychat",
-  "appName": "Somoy Chat",
-  "webDir": "dist",
-  "plugins": {
-    "SplashScreen": {
-      "launchShowDuration": 1800,
-      "launchAutoHide": true,
-      "backgroundColor": "#0b1120",
-      "showSpinner": false
-    }
-  }
+{
+  "appId": "com.techsomadhan.rbrchat",
+  "appName": "RBR Chat",
+  "webDir": "dist"
 }

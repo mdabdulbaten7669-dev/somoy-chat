@@ -36,7 +36,7 @@ export default function SettingsView({
     setBioInput(bio);
   }, [displayName, username, bio]);
 
-  const avatarText = (nameInput || user?.email || 'SC').trim().slice(0, 2).toUpperCase();
+  const avatarText = (nameInput || user?.email || 'RB').trim().slice(0, 2).toUpperCase();
 
   async function saveProfile(e: React.FormEvent) {
     e.preventDefault();
@@ -55,7 +55,7 @@ export default function SettingsView({
         id: user.id,
         display_name: cleanName,
         username: cleanHandle,
-        bio: bioInput.trim() || 'Hey there! I am using Somoy Chat.',
+        bio: bioInput.trim() || 'Hey there! I am using RBR Chat.',
         updated_at: new Date().toISOString(),
       });
 
@@ -96,7 +96,7 @@ export default function SettingsView({
       <div className="panel" style={{ textAlign: 'center' }}>
         <div className="avatar lg">{avatarText}</div>
         <div className="item-title" style={{ marginTop: 12, fontSize: '1.1rem' }}>
-          {nameInput || 'Somoy User'}
+          {nameInput || 'RBR User'}
         </div>
         <div className="item-sub">
           @{handleInput || 'user'} • {user.email}

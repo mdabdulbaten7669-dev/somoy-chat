@@ -17,16 +17,10 @@ export default function AuthView() {
     setLoading(true);
     try {
       if (mode === 'login') {
-        const { error } = await supabase.auth.signInWithPassword({
-          email: email.trim(),
-          password,
-        });
+        const { error } = await supabase.auth.signInWithPassword({ email: email.trim(), password });
         if (error) setNotice(error.message);
       } else {
-        const cleanHandle = username
-          .trim()
-          .toLowerCase()
-          .replace(/[^a-z0-9_]/g, '');
+        const cleanHandle = username.trim().toLowerCase().replace(/[^a-z0-9_]/g, '');
         const { data, error } = await supabase.auth.signUp({
           email: email.trim(),
           password,
@@ -39,17 +33,17 @@ export default function AuthView() {
         });
         if (error) {
           setNotice(error.message);
-        } else if (data.user && cleanHandle) {
-          await supabase.from('profiles').upsert({
-            id: data.user.id,
-            display_name: fullName.trim() || email.split('@')[0],
-            username: cleanHandle,
-            bio: 'Hey there! I am using Somoy Chat.',
-            updated_at: new Date().toISOString(),
-          });
-          setNotice('অ্যাকাউন্ট তৈরি হয়েছে। ইমেইল কনফার্ম করে Login ট্যাব থেকে ঢুকুন।');
         } else {
-          setNotice('অ্যাকাউন্ট তৈরি হয়েছে। ইমেইল কনফার্ম করে Login করুন।');
+          if (data.user && cleanHandle) {
+            await supabase.from('profiles').upsert({
+              id: data.user.id,
+              display_name: fullName.trim() || email.split('@')[0],
+              username: cleanHandle,
+              bio: 'Hey there! I am using RBR Chat.',
+              updated_at: new Date().toISOString(),
+            });
+          }
+          setNotice('অ্যাকাউন্ট তৈরি হয়েছে। ইমেইল কনফার্ম করে Login করুন।');
         }
       }
     } finally {
@@ -62,101 +56,40 @@ export default function AuthView() {
       <div className="auth-page">
         <form className="auth-box" onSubmit={handleSubmit}>
           <div style={{ textAlign: 'center' }}>
-            <div className="avatar lg">SC</div>
-            <h2 style={{ margin: '12px 0 4px', fontSize: '1.35rem' }}>Somoy Chat</h2>
-            <div className="item-sub">দ্রুত ও পরিষ্কার রিয়েল-টাইম মেসেজিং</div>
+            <div className="avatar lg">RBR</div>
+            <h2 style={{ margin: '10px 0 2px', fontSize: '1.35rem' }}>RBR Chat</h2>
+            <div className="item-sub">Liquid Glass Realtime Messenger</div>
           </div>
-
           <div className="segmented">
-            <button
-              type="button"
-              className={mode === 'login' ? 'active' : ''}
-              onClick={() => {
-                setMode('login');
-                setNotice('');
-              }}
-            >
-              Login
-            </button>
-            <button
-              type="button"
-              className={mode === 'signup' ? 'active' : ''}
-              onClick={() => {
-                setMode('signup');
-                setNotice('');
-              }}
-            >
-              Create Account
-            </button>
+            <button type="button" className={mode === 'login' ? 'active' : ''} onClick={() => { setMode('login'); setNotice(''); }}>Login</button>
+            <button type="button" className={mode === 'signup' ? 'active' : ''} onClick={() => { setMode('signup'); setNotice(''); }}>Sign Up</button>
           </div>
-
           {mode === 'signup' && (
             <>
               <div>
-                <label className="label">আপনার পূর্ণ নাম</label>
-                <input
-                  className="field"
-                  placeholder="যেমন: Rakib Hasan"
-                  value={fullName}
-                  onChange={(e) => setFullName(e.target.value)}
-                  required
-                />
+                <label className="label">পূর্ণ নাম</label>
+                <input className="field" placeholder="যেমন: Rakib Chowdhury" value={fullName} onChange={(e) => setFullName(e.target.value)} required />
               </div>
               <div>
-                <label className="label">ইউজারনেম (ছোট হাতের ইংরেজি অক্ষর)</label>
-                <input
-                  className="field"
-                  placeholder="যেমন: rakib_bd"
-                  value={username}
-                  onChange={(e) => setUsername(e.target.value)}
-                  required
-                />
+                <label className="label">ইউজারনেম</label>
+                <input className="field" placeholder="যেমন: rakib_rbr" value={username} onChange={(e) => setUsername(e.target.value)} required />
               </div>
             </>
           )}
-
           <div>
-            <label className="label">ইমেইল অ্যাড্রেস</label>
-            <input
-              className="field"
-              type="email"
-              placeholder="you@example.com"
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              required
-            />
+            <label className="label">ইমেইল</label>
+            <input className="field" type="email" placeholder="you@example.com" value={email} onChange={(e) => setEmail(e.target.value)} required />
           </div>
-
           <div>
-            <label className="label">পাসওয়ার্ড</label>
-            <div style={{ display: 'flex', gap: 8 }}>
-              <input
-                className="field"
-                type={showPass ? 'text' : 'password'}
-                placeholder="কমপক্ষে ৬ অক্ষর"
-                minLength={6}
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                required
-              />
-              <button
-                type="button"
-                className="btn soft sm"
-                onClick={() => setShowPass((v) => !v)}
-              >
-                {showPass ? 'Hide' : 'Show'}
-              </button>
+            <label className="label">পাসওয়ার্ড</label>
+            <div className="row-inline">
+              <input className="field" type={showPass ? 'text' : 'password'} placeholder="কমপক্ষে ৬ অক্ষর" minLength={6} value={password} onChange={(e) => setPassword(e.target.value)} required />
+              <button type="button" className="btn soft sm" onClick={() => setShowPass((v) => !v)}>{showPass ? 'Hide' : 'Show'}</button>
             </div>
           </div>
-
           {notice && <div className="alert">{notice}</div>}
-
           <button className="btn full" type="submit" disabled={loading}>
-            {loading
-              ? 'অপেক্ষা করুন...'
-              : mode === 'login'
-                ? 'Sign In'
-                : 'Create Free Account'}
+            {loading ? 'অপেক্ষা করুন...' : mode === 'login' ? 'Sign In' : 'Create Account'}
           </button>
         </form>
       </div>
