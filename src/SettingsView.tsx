@@ -1,4 +1,14 @@
 import { useEffect, useState } from 'react';
+import {
+  CheckCircle2,
+  Download,
+  Lock,
+  LogOut,
+  Moon,
+  Save,
+  Sun,
+  User,
+} from 'lucide-react';
 import { supabase } from './supabase';
 
 type Props = {
@@ -11,7 +21,7 @@ type Props = {
   onSaved: () => void;
 };
 
-const RELEASES_URL = 'https://github.com';
+const RELEASES_URL = 'https://github.com/mdabdulbaten7669-dev/somoy-chat/releases';
 
 export default function SettingsView({
   user,
@@ -65,7 +75,7 @@ export default function SettingsView({
         await supabase.auth.updateUser({
           data: { display_name: cleanName, username: cleanHandle },
         });
-        setNotice('প্রোফাইল সফলভাবে আপডেট হয়েছে।');
+        setNotice('প্রোফাইল সফলভাবে আপডেট হয়েছে।');
         onSaved();
       }
     } finally {
@@ -83,10 +93,10 @@ export default function SettingsView({
     setPinInput(clean);
     if (clean) {
       localStorage.setItem('somoy_pin', clean);
-      setNotice('App Lock PIN চালু করা হয়েছে।');
+      setNotice('App Lock PIN চালু করা হয়েছে।');
     } else {
       localStorage.removeItem('somoy_pin');
-      setNotice('App Lock PIN বন্ধ করা হয়েছে।');
+      setNotice('App Lock PIN বন্ধ করা হয়েছে।');
     }
     onPinChange(clean);
   }
@@ -94,8 +104,10 @@ export default function SettingsView({
   return (
     <>
       <div className="panel" style={{ textAlign: 'center' }}>
-        <div className="avatar lg">{avatarText}</div>
-        <div className="item-title" style={{ marginTop: 12, fontSize: '1.1rem' }}>
+        <div className="ring" style={{ display: 'inline-block' }}>
+          <div className="avatar lg">{avatarText}</div>
+        </div>
+        <div className="item-title" style={{ marginTop: 12, fontSize: '1.12rem' }}>
           {nameInput || 'RBR User'}
         </div>
         <div className="item-sub">
@@ -103,8 +115,14 @@ export default function SettingsView({
         </div>
       </div>
 
-      <form className="panel" onSubmit={saveProfile} style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-        <div className="section-title" style={{ margin: 0 }}>প্রোফাইল তথ্য</div>
+      <form
+        className="panel"
+        onSubmit={saveProfile}
+        style={{ display: 'flex', flexDirection: 'column', gap: 12 }}
+      >
+        <div className="section-title row-inline" style={{ margin: 0 }}>
+          <User size={14} /> প্রোফাইল তথ্য
+        </div>
 
         <div>
           <label className="label">পূর্ণ নাম</label>
@@ -121,7 +139,7 @@ export default function SettingsView({
           <label className="label">ইউজারনেম</label>
           <input
             className="field"
-            placeholder="যেমন: rakib_bd"
+            placeholder="যেমন: rakib_rbr"
             value={handleInput}
             onChange={(e) => setHandleInput(e.target.value)}
             required
@@ -129,7 +147,7 @@ export default function SettingsView({
         </div>
 
         <div>
-          <label className="label">বায়ো</label>
+          <label className="label">বায়ো</label>
           <input
             className="field"
             placeholder="নিজের সম্পর্কে ছোট একটি লাইন"
@@ -138,21 +156,35 @@ export default function SettingsView({
           />
         </div>
 
-        <button className="btn full" type="submit" disabled={saving}>
-          {saving ? 'সেভ হচ্ছে...' : 'Save Profile'}
+        <button
+          className="btn full row-inline"
+          type="submit"
+          disabled={saving}
+          style={{ justifyContent: 'center' }}
+        >
+          <Save size={16} />
+          <span>{saving ? 'সেভ হচ্ছে...' : 'Save Profile'}</span>
         </button>
       </form>
 
       <div className="panel" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-        <div className="section-title" style={{ margin: 0 }}>থিম ও সিকিউরিটি</div>
+        <div className="section-title row-inline" style={{ margin: 0 }}>
+          <Lock size={14} /> থিম ও সিকিউরিটি
+        </div>
 
-        <button type="button" className="btn soft full" onClick={toggleTheme}>
-          {lightMode ? 'Dark থিমে ফিরে যান' : 'Light থিম চালু করুন'}
+        <button
+          type="button"
+          className="btn soft full row-inline"
+          onClick={toggleTheme}
+          style={{ justifyContent: 'center' }}
+        >
+          {lightMode ? <Moon size={16} /> : <Sun size={16} />}
+          <span>{lightMode ? 'Dark থিমে ফিরে যান' : 'Light থিম চালু করুন'}</span>
         </button>
 
         <div>
           <label className="label">App Lock PIN (৪–৬ সংখ্যা, খালি রেখে সেভ করলে বন্ধ)</label>
-          <div style={{ display: 'flex', gap: 8 }}>
+          <div className="row-inline">
             <input
               className="field"
               type="password"
@@ -169,27 +201,31 @@ export default function SettingsView({
       </div>
 
       {notice && (
-        <div className="alert" style={{ marginBottom: 12 }}>
-          {notice}
+        <div className="alert row-inline" style={{ marginBottom: 12 }}>
+          <CheckCircle2 size={16} />
+          <span>{notice}</span>
         </div>
       )}
 
       <div className="panel" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
         <a
-          className="btn soft full"
+          className="btn soft full row-inline"
           href={RELEASES_URL}
           target="_blank"
           rel="noreferrer"
-          style={{ textAlign: 'center', textDecoration: 'none' }}
+          style={{ justifyContent: 'center', textDecoration: 'none' }}
         >
-          Check Updates (GitHub Releases)
+          <Download size={16} />
+          <span>Check Updates (GitHub Releases)</span>
         </a>
         <button
           type="button"
-          className="btn danger full"
+          className="btn danger full row-inline"
           onClick={() => supabase.auth.signOut()}
+          style={{ justifyContent: 'center' }}
         >
-          Logout
+          <LogOut size={16} />
+          <span>Logout</span>
         </button>
       </div>
     </>
