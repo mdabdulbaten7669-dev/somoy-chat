@@ -10,6 +10,7 @@
   "dependencies": {
     "@capacitor/android": "^6.2.0",
     "@capacitor/core": "^6.2.0",
+    "@capacitor/app": "^6.0.2",
     "@capacitor/splash-screen": "^6.0.3",
     "@fontsource/noto-sans-bengali": "^5.1.0",
     "@fontsource/plus-jakarta-sans": "^5.1.0",

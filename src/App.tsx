@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { App as CapApp } from '@capacitor/app';
 import { SplashScreen } from '@capacitor/splash-screen';
 import { AnimatePresence, motion } from 'framer-motion';
 import EmojiPicker, { Theme } from 'emoji-picker-react';
@@ -22,7 +23,7 @@ import { supabase } from './supabase';
 import AuthView from './AuthView';
 import SettingsView from './SettingsView';
 
-type Profile = { id: string; display_name: string; username: string; bio: string };
+type Profile = { id: string; display_name: string; username: string; bio: string; avatar_url?: string };
 type Friendship = { id: number; requester_id: string; addressee_id: string; status: 'pending' | 'accepted' };
 type Room = { id: string; title: string; room_type: string; dm_key: string | null };
 type Msg = {
@@ -48,6 +49,21 @@ function initials(text: string) {
   return (text || 'RB').trim().slice(0, 2).toUpperCase();
 }
 
+function isVideoMsg(m: Msg) {
+  return (
+    m.media_type === 'video' ||
+    /\.(mp4|webm|mov|m4v|3gp|mkv)(\?|$)/i.test(m.media_url || '') ||
+    /\.(mp4|webm|mov|m4v|3gp|mkv)$/i.test(m.body || '')
+  );
+}
+
+function isImageMsg(m: Msg) {
+  return (
+    m.media_type === 'image' ||
+    /\.(png|jpe?g|gif|webp)(\?|$)/i.test(m.media_url || '')
+  );
+}
+
 export default function App() {
   const [user, setUser] = useState<any>(null);
   const [tab, setTab] = useState<'chats' | 'people' | 'stories' | 'settings'>('chats');
@@ -59,6 +75,7 @@ export default function App() {
   const [reactions, setReactions] = useState<Reaction[]>([]);
   const [stories, setStories] = useState<Story[]>([]);
 
+  const [selectedMsgId, setSelectedMsgId] = useState<number | null>(null);
   const [search, setSearch] = useState('');
   const [newGroupName, setNewGroupName] = useState('');
   const [draft, setDraft] = useState('');
@@ -76,6 +93,9 @@ export default function App() {
   const recorderRef = useRef<MediaRecorder | null>(null);
   const chunksRef = useRef<Blob[]>([]);
 
+  const backStateRef = useRef({ activeRoom, showEmoji, selectedMsgId, tab });
+  backStateRef.current = { activeRoom, showEmoji, selectedMsgId, tab };
+
   const myProfile = profiles.find((p) => p.id === user?.id);
   const myName =
     myProfile?.display_name ||
@@ -87,6 +107,7 @@ export default function App() {
     user?.user_metadata?.username ||
     (user?.email || 'user').split('@')[0].toLowerCase();
   const myBio = myProfile?.bio || 'Hey there! I am using RBR Chat.';
+  const myAvatar = myProfile?.avatar_url || user?.user_metadata?.avatar_url || '';
 
   useEffect(() => {
     SplashScreen.hide().catch(() => {});
@@ -97,15 +118,47 @@ export default function App() {
     return () => sub.subscription.unsubscribe();
   }, []);
 
+  useEffect(() => {
+    const listener = CapApp.addListener('backButton', () => {
+      const st = backStateRef.current;
+      if (st.showEmoji) {
+        setShowEmoji(false);
+        return;
+      }
+      if (st.selectedMsgId !== null) {
+        setSelectedMsgId(null);
+        return;
+      }
+      if (st.activeRoom) {
+        setActiveRoom(null);
+        setReplyTo(null);
+        setEditing(null);
+        return;
+      }
+      if (st.tab !== 'chats') {
+        setTab('chats');
+        return;
+      }
+      CapApp.minimizeApp().catch(() => {});
+    });
+    return () => {
+      listener.then((h) => h.remove()).catch(() => {});
+    };
+  }, []);
+
   async function refreshDirectory(currentUser: any) {
     const [{ data: pData }, { data: fData }, { data: rData }, { data: sData }] = await Promise.all([
-      supabase.from('profiles').select('id,display_name,username,bio').order('display_name'),
+      supabase.from('profiles').select('id,display_name,username,bio,avatar_url').order('display_name'),
       supabase.from('friendships').select('id,requester_id,addressee_id,status'),
       supabase.from('rooms').select('id,title,room_type,dm_key').order('created_at', { ascending: false }),
       supabase.from('stories').select('id,author_name,caption,created_at').order('created_at', { ascending: false }),
     ]);
     const list = (pData as Profile[]) ?? [];
     if (!list.some((p) => p.id === currentUser.id)) {
+      const metaHandle = String(currentUser.user_metadata?.username || '')
+        .trim()
+        .toLowerCase()
+        .replace(/[^a-z0-9_]/g, '');
       const fallbackHandle =
         (currentUser.email || currentUser.id)
           .split('@')[0]
@@ -116,8 +169,9 @@ export default function App() {
       await supabase.from('profiles').upsert({
         id: currentUser.id,
         display_name: currentUser.user_metadata?.display_name || currentUser.email?.split('@')[0] || 'User',
-        username: currentUser.user_metadata?.username || fallbackHandle,
+        username: metaHandle || fallbackHandle,
         bio: 'Hey there! I am using RBR Chat.',
+        avatar_url: currentUser.user_metadata?.avatar_url || '',
         updated_at: new Date().toISOString(),
       });
     }
@@ -149,6 +203,7 @@ export default function App() {
 
   useEffect(() => {
     if (!user || !activeRoom) return;
+    setSelectedMsgId(null);
     supabase
       .from('messages')
       .select('*')
@@ -264,16 +319,19 @@ export default function App() {
     }
   }
 
-  function roomDisplayTitle(room: Room) {
+  function roomOtherProfile(room: Room) {
     if (room.room_type === 'dm' && room.dm_key) {
       const otherId = room.dm_key
         .replace('dm_', '')
         .split('_')
         .find((id) => id !== user.id);
-      const other = profiles.find((p) => p.id === otherId);
-      if (other) return other.display_name;
+      return profiles.find((p) => p.id === otherId) || null;
     }
-    return room.title;
+    return null;
+  }
+
+  function roomDisplayTitle(room: Room) {
+    return roomOtherProfile(room)?.display_name || room.title;
   }
 
   async function sendText(e: React.FormEvent) {
@@ -301,7 +359,7 @@ export default function App() {
     setReplyTo(null);
   }
 
-  async function uploadMedia(file: File, mediaType: 'image' | 'audio' | 'file') {
+  async function uploadMedia(file: File, mediaType: 'image' | 'video' | 'audio' | 'file') {
     if (!activeRoom) return;
     const path = `${user.id}/${Date.now()}-${file.name}`;
     const { error } = await supabase.storage.from('somoy-media').upload(path, file);
@@ -347,6 +405,7 @@ export default function App() {
     );
     if (exists) await supabase.from('reactions').delete().eq('id', exists.id);
     else await supabase.from('reactions').insert({ message_id: msgId, user_id: user.id, emoji });
+    setSelectedMsgId(null);
   }
 
   async function postStory(e: React.FormEvent) {
@@ -401,6 +460,7 @@ export default function App() {
 
   if (activeRoom) {
     const title = roomDisplayTitle(activeRoom);
+    const otherProfile = roomOtherProfile(activeRoom);
     const visibleMessages = messages.filter(
       (m) => !search.trim() || m.body.toLowerCase().includes(search.toLowerCase())
     );
@@ -417,13 +477,20 @@ export default function App() {
               setReplyTo(null);
               setEditing(null);
               setShowEmoji(false);
+              setSelectedMsgId(null);
               setNotice('');
             }}
           >
             <ArrowLeft size={18} />
           </button>
           <div className="ring">
-            <div className="avatar sm">{initials(title)}</div>
+            <div className="avatar sm">
+              {otherProfile?.avatar_url ? (
+                <img src={otherProfile.avatar_url} alt={title} />
+              ) : (
+                initials(title)
+              )}
+            </div>
           </div>
           <div className="topbar-info">
             <h1>{title}</h1>
@@ -432,13 +499,13 @@ export default function App() {
               {typingUsers.length
                 ? `${typingUsers.join(', ')} লিখছেন...`
                 : activeRoom.room_type === 'dm'
-                  ? 'Private Inbox'
+                  ? 'Active now'
                   : 'Group Room'}
             </small>
           </div>
         </div>
 
-        <div className="feed">
+        <div className="feed" onClick={() => setSelectedMsgId(null)}>
           {notice && <div className="alert">{notice}</div>}
           {visibleMessages.length === 0 && (
             <div className="panel" style={{ textAlign: 'center' }}>
@@ -448,6 +515,9 @@ export default function App() {
           {visibleMessages.map((m) => {
             const mine = m.sender_id === user.id;
             const msgReacts = reactions.filter((r) => r.message_id === m.id);
+            const showMenu = selectedMsgId === m.id;
+            const videoFile = Boolean(m.media_url && isVideoMsg(m));
+            const imageFile = Boolean(m.media_url && !videoFile && isImageMsg(m));
             return (
               <motion.div
                 key={m.id}
@@ -455,6 +525,10 @@ export default function App() {
                 animate={{ opacity: 1, y: 0, scale: 1 }}
                 transition={{ duration: 0.16 }}
                 className={`bubble ${mine ? 'mine' : ''}`}
+                onClick={(ev) => {
+                  ev.stopPropagation();
+                  setSelectedMsgId((prev) => (prev === m.id ? null : m.id));
+                }}
               >
                 {!mine && (
                   <div style={{ fontSize: '0.73rem', fontWeight: 700, opacity: 0.88, marginBottom: 3 }}>
@@ -474,17 +548,26 @@ export default function App() {
                     {m.reply_preview}
                   </div>
                 )}
-                {m.media_type === 'image' && m.media_url && (
-                  <img
+                {videoFile && (
+                  <video
+                    className="msg-video"
                     src={m.media_url}
-                    alt={m.body}
-                    style={{ maxWidth: 220, borderRadius: 12, display: 'block', marginTop: 4 }}
+                    controls
+                    playsInline
+                    preload="metadata"
+                    onClick={(ev) => ev.stopPropagation()}
                   />
                 )}
+                {imageFile && <img className="msg-photo" src={m.media_url} alt={m.body} />}
                 {m.media_type === 'audio' && m.media_url && (
-                  <audio controls src={m.media_url} style={{ maxWidth: 220, height: 34, marginTop: 4 }} />
+                  <audio
+                    controls
+                    src={m.media_url}
+                    style={{ maxWidth: 220, height: 34, marginTop: 4 }}
+                    onClick={(ev) => ev.stopPropagation()}
+                  />
                 )}
-                {m.media_type === 'file' && m.media_url && (
+                {!videoFile && !imageFile && m.media_type === 'file' && m.media_url && (
                   <a href={m.media_url} target="_blank" rel="noreferrer" style={{ color: 'inherit' }}>
                     {m.body}
                   </a>
@@ -494,53 +577,74 @@ export default function App() {
                     {m.body}
                   </div>
                 )}
-                <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap', marginTop: 6 }}>
-                  {EMOJIS.map((em) => {
-                    const cnt = msgReacts.filter((r) => r.emoji === em).length;
-                    return (
+
+                {msgReacts.length > 0 && (
+                  <div className="react-pills">
+                    {EMOJIS.map((em) => {
+                      const cnt = msgReacts.filter((r) => r.emoji === em).length;
+                      return cnt > 0 ? (
+                        <span key={em} className="react-pill">
+                          {em} {cnt}
+                        </span>
+                      ) : null;
+                    })}
+                  </div>
+                )}
+
+                {showMenu && (
+                  <div className="msg-menu-bar" onClick={(ev) => ev.stopPropagation()}>
+                    {EMOJIS.map((em) => (
                       <button
                         key={em}
                         type="button"
                         className="btn soft sm"
-                        style={{ padding: '2px 7px', fontSize: '0.7rem' }}
+                        style={{ padding: '3px 8px', fontSize: '0.74rem' }}
                         onClick={() => toggleReaction(m.id, em)}
                       >
-                        {em} {cnt > 0 ? cnt : ''}
+                        {em}
                       </button>
-                    );
-                  })}
-                  <button
-                    type="button"
-                    className="btn soft sm"
-                    style={{ padding: '2px 7px', fontSize: '0.7rem' }}
-                    onClick={() => setReplyTo(m)}
-                  >
-                    Reply
-                  </button>
-                  {mine && (
+                    ))}
                     <button
                       type="button"
                       className="btn soft sm"
-                      style={{ padding: '2px 7px', fontSize: '0.7rem' }}
+                      style={{ padding: '3px 8px', fontSize: '0.72rem' }}
                       onClick={() => {
-                        setEditing(m);
-                        setDraft(m.body);
+                        setReplyTo(m);
+                        setSelectedMsgId(null);
                       }}
                     >
-                      Edit
+                      Reply
                     </button>
-                  )}
-                  {mine && (
-                    <button
-                      type="button"
-                      className="btn soft sm"
-                      style={{ padding: '2px 7px', fontSize: '0.7rem' }}
-                      onClick={() => supabase.from('messages').delete().eq('id', m.id)}
-                    >
-                      Delete
-                    </button>
-                  )}
-                </div>
+                    {mine && m.media_type === 'text' && (
+                      <button
+                        type="button"
+                        className="btn soft sm"
+                        style={{ padding: '3px 8px', fontSize: '0.72rem' }}
+                        onClick={() => {
+                          setEditing(m);
+                          setDraft(m.body);
+                          setSelectedMsgId(null);
+                        }}
+                      >
+                        Edit
+                      </button>
+                    )}
+                    {mine && (
+                      <button
+                        type="button"
+                        className="btn soft sm"
+                        style={{ padding: '3px 8px', fontSize: '0.72rem' }}
+                        onClick={() => {
+                          supabase.from('messages').delete().eq('id', m.id);
+                          setSelectedMsgId(null);
+                        }}
+                      >
+                        Delete
+                      </button>
+                    )}
+                  </div>
+                )}
+
                 <div
                   style={{
                     display: 'flex',
@@ -606,16 +710,20 @@ export default function App() {
             <Paperclip size={18} />
             <input
               type="file"
+              accept="image/*,video/*,audio/*,*/*"
               hidden
               onChange={(e) => {
                 const f = e.target.files?.[0];
                 if (!f) return;
-                const kind = f.type.startsWith('image/')
-                  ? 'image'
-                  : f.type.startsWith('audio/')
-                    ? 'audio'
-                    : 'file';
+                const kind = f.type.startsWith('video/') || /\.(mp4|webm|mov|m4v|3gp|mkv)$/i.test(f.name)
+                  ? 'video'
+                  : f.type.startsWith('image/')
+                    ? 'image'
+                    : f.type.startsWith('audio/')
+                      ? 'audio'
+                      : 'file';
                 uploadMedia(f, kind);
+                e.target.value = '';
               }}
             />
           </label>
@@ -663,7 +771,9 @@ export default function App() {
     <div className="app">
       <div className="topbar">
         <div className="ring">
-          <div className="avatar sm">{initials(myName)}</div>
+          <div className="avatar sm">
+            {myAvatar ? <img src={myAvatar} alt={myName} /> : initials(myName)}
+          </div>
         </div>
         <div className="topbar-info">
           <h1>RBR Chat</h1>
@@ -721,7 +831,9 @@ export default function App() {
                     {myFriends.map((f) => (
                       <div key={f.id} className="list-item" onClick={() => openDirectChat(f)}>
                         <div className="ring">
-                          <div className="avatar sm">{initials(f.display_name)}</div>
+                          <div className="avatar sm">
+                            {f.avatar_url ? <img src={f.avatar_url} alt={f.display_name} /> : initials(f.display_name)}
+                          </div>
                         </div>
                         <div className="item-main">
                           <div className="item-title">{f.display_name}</div>
@@ -745,9 +857,12 @@ export default function App() {
                 )}
                 {myRooms.map((r) => {
                   const title = roomDisplayTitle(r);
+                  const other = roomOtherProfile(r);
                   return (
                     <div key={r.id} className="list-item" onClick={() => setActiveRoom(r)}>
-                      <div className="avatar sm">{initials(title)}</div>
+                      <div className="avatar sm">
+                        {other?.avatar_url ? <img src={other.avatar_url} alt={title} /> : initials(title)}
+                      </div>
                       <div className="item-main">
                         <div className="item-title">{title}</div>
                         <div className="item-sub">{r.room_type === 'dm' ? 'Direct Inbox' : 'Group Room'}</div>
@@ -769,7 +884,9 @@ export default function App() {
                       if (!sender) return null;
                       return (
                         <div key={req.id} className="list-item">
-                          <div className="avatar sm">{initials(sender.display_name)}</div>
+                          <div className="avatar sm">
+                            {sender.avatar_url ? <img src={sender.avatar_url} alt={sender.display_name} /> : initials(sender.display_name)}
+                          </div>
                           <div className="item-main">
                             <div className="item-title">{sender.display_name}</div>
                             <div className="item-sub">@{sender.username}</div>
@@ -798,7 +915,9 @@ export default function App() {
                   return (
                     <div key={p.id} className="list-item">
                       <div className="ring">
-                        <div className="avatar sm">{initials(p.display_name)}</div>
+                        <div className="avatar sm">
+                          {p.avatar_url ? <img src={p.avatar_url} alt={p.display_name} /> : initials(p.display_name)}
+                        </div>
                       </div>
                       <div className="item-main">
                         <div className="item-title">{p.display_name}</div>
@@ -870,6 +989,7 @@ export default function App() {
                 displayName={myName}
                 username={myUsername}
                 bio={myBio}
+                avatarUrl={myAvatar}
                 pinCode={pinCode}
                 onPinChange={(nextPin) => setPinCode(nextPin)}
                 onSaved={() => refreshDirectory(user)}

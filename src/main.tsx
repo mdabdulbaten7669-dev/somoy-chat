@@ -10,6 +10,7 @@ import '@fontsource/noto-sans-bengali/700.css';
 import App from './App';
 import './styles.css';
 import './ui-upgrade.css';
+import './messenger-polish.css';
 
 ReactDOM.createRoot(document.getElementById('root')!).render(
   <React.StrictMode>
