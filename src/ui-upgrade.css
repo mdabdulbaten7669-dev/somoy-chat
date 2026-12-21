@@ -1,0 +1,49 @@
+body, input, button {
+  font-family: "Plus Jakarta Sans", "Noto Sans Bengali", system-ui, sans-serif !important;
+}
+
+.feed {
+  background-color: #060b16;
+  background-image:
+    radial-gradient(rgba(56, 189, 248, 0.09) 1px, transparent 1px),
+    radial-gradient(rgba(167, 139, 250, 0.08) 1px, transparent 1px),
+    linear-gradient(180deg, rgba(14, 165, 233, 0.07), rgba(124, 58, 237, 0.07));
+  background-size: 26px 26px, 26px 26px, 100% 100%;
+  background-position: 0 0, 13px 13px, 0 0;
+}
+
+body.light .feed {
+  background-color: #e7eef6;
+  background-image:
+    radial-gradient(rgba(15, 23, 42, 0.06) 1px, transparent 1px),
+    radial-gradient(rgba(2, 132, 199, 0.06) 1px, transparent 1px);
+  background-size: 24px 24px;
+  background-position: 0 0, 12px 12px;
+}
+
+.icon-btn {
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(20, 33, 58, 0.78);
+  color: #f8fafc;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.icon-btn.send {
+  background: linear-gradient(135deg, #0ea5e9, #6366f1);
+  border: none;
+  box-shadow: 0 6px 18px rgba(14, 165, 233, 0.36);
+}
+
+.emoji-drawer {
+  border-top: 1px solid rgba(255, 255, 255, 0.14);
+  background: #0b1324;
+  max-height: 300px;
+  overflow: hidden;
+}
