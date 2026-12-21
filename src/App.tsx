@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { SplashScreen } from '@capacitor/splash-screen';
 import { supabase } from './supabase';
+import AuthView from './AuthView';
+import SettingsView from './SettingsView';
 
 type Profile = { id: string; display_name: string; username: string; bio: string };
 type Friendship = { id: number; requester_id: string; addressee_id: string; status: 'pending' | 'accepted' };
@@ -23,21 +25,13 @@ type Reaction = { id: number; message_id: number; user_id: string; emoji: string
 type Story = { id: number; author_name: string; caption: string; created_at: string };
 
 const EMOJIS = ['👍', '❤️', '😂', '🔥'];
-const REPO_URL = 'https://github.com/mdabdulbaten7669-dev/somoy-chat';
 
 function initials(text: string) {
-  return (text || 'S').trim().slice(0, 2).toUpperCase();
+  return (text || 'SC').trim().slice(0, 2).toUpperCase();
 }
 
 export default function App() {
   const [user, setUser] = useState<any>(null);
-  const [authMode, setAuthMode] = useState<'login' | 'signup'>('login');
-  const [email, setEmail] = useState('');
-  const [password, setPassword] = useState('');
-  const [name, setName] = useState('');
-  const [bio, setBio] = useState('Hey there! I am using Somoy Chat.');
-  const [status, setStatus] = useState('');
-
   const [tab, setTab] = useState<'chats' | 'people' | 'stories' | 'settings'>('chats');
   const [profiles, setProfiles] = useState<Profile[]>([]);
   const [friendships, setFriendships] = useState<Friendship[]>([]);
@@ -56,36 +50,59 @@ export default function App() {
   const [typingUsers, setTypingUsers] = useState<string[]>([]);
   const [onlineIds, setOnlineIds] = useState<string[]>([]);
   const [recording, setRecording] = useState(false);
+  const [notice, setNotice] = useState('');
   const [pinCode, setPinCode] = useState(() => localStorage.getItem('somoy_pin') || '');
   const [pinInput, setPinInput] = useState('');
   const [unlocked, setUnlocked] = useState(() => !localStorage.getItem('somoy_pin'));
   const recorderRef = useRef<MediaRecorder | null>(null);
   const chunksRef = useRef<Blob[]>([]);
 
-  const myName = user?.user_metadata?.display_name || user?.email?.split('@')[0] || 'User';
+  const myProfile = profiles.find((p) => p.id === user?.id);
+  const myName =
+    myProfile?.display_name ||
+    user?.user_metadata?.display_name ||
+    user?.email?.split('@')[0] ||
+    'User';
+  const myUsername =
+    myProfile?.username ||
+    user?.user_metadata?.username ||
+    (user?.email || 'user').split('@')[0].toLowerCase();
+  const myBio = myProfile?.bio || 'Hey there! I am using Somoy Chat.';
 
   useEffect(() => {
     SplashScreen.hide().catch(() => {});
     supabase.auth.getUser().then(({ data }) => setUser(data.user));
-    const { data: sub } = supabase.auth.onAuthStateChange((_e, session) => setUser(session?.user ?? null));
+    const { data: sub } = supabase.auth.onAuthStateChange((_e, session) => {
+      setUser(session?.user ?? null);
+    });
     return () => sub.subscription.unsubscribe();
   }, []);
 
   async function refreshDirectory(currentUser: any) {
-    await supabase.from('profiles').upsert({
-      id: currentUser.id,
-      display_name: name.trim() || currentUser.user_metadata?.display_name || currentUser.email?.split('@')[0] || 'User',
-      username: (currentUser.email || currentUser.id).split('@')[0].replace(/[^a-zA-Z0-9]/g, '').toLowerCase() + '_' + currentUser.id.slice(0, 4),
-      bio,
-      updated_at: new Date().toISOString(),
-    });
     const [{ data: pData }, { data: fData }, { data: rData }, { data: sData }] = await Promise.all([
       supabase.from('profiles').select('id,display_name,username,bio').order('display_name'),
       supabase.from('friendships').select('id,requester_id,addressee_id,status'),
       supabase.from('rooms').select('id,title,room_type,dm_key').order('created_at', { ascending: false }),
       supabase.from('stories').select('id,author_name,caption,created_at').order('created_at', { ascending: false }),
     ]);
-    setProfiles((pData as Profile[]) ?? []);
+    const list = (pData as Profile[]) ?? [];
+    if (!list.some((p) => p.id === currentUser.id)) {
+      const fallbackHandle =
+        (currentUser.email || currentUser.id)
+          .split('@')[0]
+          .replace(/[^a-zA-Z0-9]/g, '')
+          .toLowerCase() +
+        '_' +
+        currentUser.id.slice(0, 4);
+      await supabase.from('profiles').upsert({
+        id: currentUser.id,
+        display_name: currentUser.user_metadata?.display_name || currentUser.email?.split('@')[0] || 'User',
+        username: currentUser.user_metadata?.username || fallbackHandle,
+        bio: 'Hey there! I am using Somoy Chat.',
+        updated_at: new Date().toISOString(),
+      });
+    }
+    setProfiles(list);
     setFriendships((fData as Friendship[]) ?? []);
     setRooms((rData as Room[]) ?? []);
     setStories((sData as Story[]) ?? []);
@@ -98,9 +115,10 @@ export default function App() {
       .channel('somoy-global-presence', { config: { presence: { key: user.id } } })
       .on('presence', { event: 'sync' }, () => setOnlineIds(Object.keys(presence.presenceState())))
       .on('postgres_changes', { event: '*', schema: 'public', table: 'friendships' }, () => {
-        supabase.from('friendships').select('id,requester_id,addressee_id,status').then(({ data }) => {
-          setFriendships((data as Friendship[]) ?? []);
-        });
+        supabase
+          .from('friendships')
+          .select('id,requester_id,addressee_id,status')
+          .then(({ data }) => setFriendships((data as Friendship[]) ?? []));
       })
       .subscribe(async (st) => {
         if (st === 'SUBSCRIBED') await presence.track({ name: myName });
@@ -112,20 +130,37 @@ export default function App() {
 
   useEffect(() => {
     if (!user || !activeRoom) return;
-    supabase.from('messages').select('*').eq('room_id', activeRoom.id).order('created_at').then(({ data }) => {
-      setMessages((data as Msg[]) ?? []);
-    });
-    supabase.from('reactions').select('*').then(({ data }) => setReactions((data as Reaction[]) ?? []));
+    supabase
+      .from('messages')
+      .select('*')
+      .eq('room_id', activeRoom.id)
+      .order('created_at')
+      .then(({ data }) => setMessages((data as Msg[]) ?? []));
+    supabase
+      .from('reactions')
+      .select('*')
+      .then(({ data }) => setReactions((data as Reaction[]) ?? []));
 
     const ch = supabase
       .channel(`somoy-room-${activeRoom.id}`)
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'messages', filter: `room_id=eq.${activeRoom.id}` }, (p) => {
-        if (p.eventType === 'INSERT') setMessages((prev) => [...prev, p.new as Msg]);
-        if (p.eventType === 'UPDATE') setMessages((prev) => prev.map((m) => (m.id === (p.new as Msg).id ? (p.new as Msg) : m)));
-        if (p.eventType === 'DELETE') setMessages((prev) => prev.filter((m) => m.id !== (p.old as Msg).id));
-      })
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'messages', filter: `room_id=eq.${activeRoom.id}` },
+        (p) => {
+          if (p.eventType === 'INSERT') setMessages((prev) => [...prev, p.new as Msg]);
+          if (p.eventType === 'UPDATE') {
+            setMessages((prev) => prev.map((m) => (m.id === (p.new as Msg).id ? (p.new as Msg) : m)));
+          }
+          if (p.eventType === 'DELETE') {
+            setMessages((prev) => prev.filter((m) => m.id !== (p.old as Msg).id));
+          }
+        }
+      )
       .on('postgres_changes', { event: '*', schema: 'public', table: 'reactions' }, () => {
-        supabase.from('reactions').select('*').then(({ data }) => setReactions((data as Reaction[]) ?? []));
+        supabase
+          .from('reactions')
+          .select('*')
+          .then(({ data }) => setReactions((data as Reaction[]) ?? []));
       })
       .on('broadcast', { event: 'typing' }, ({ payload }) => {
         if (payload?.user && payload.user !== myName) {
@@ -140,30 +175,18 @@ export default function App() {
     };
   }, [user, activeRoom]);
 
-  async function handleAuth(e: React.FormEvent) {
-    e.preventDefault();
-    setStatus('');
-    if (authMode === 'login') {
-      const { error } = await supabase.auth.signInWithPassword({ email, password });
-      if (error) setStatus(error.message);
-    } else {
-      const { error } = await supabase.auth.signUp({
-        email,
-        password,
-        options: { data: { display_name: name.trim() || email.split('@')[0] } },
-      });
-      setStatus(error ? error.message : 'অ্যাকাউন্ট তৈরি হয়েছে! ইমেইল কনফার্ম করে Login করুন।');
-    }
-  }
-
   function relationWith(otherId: string) {
     return friendships.find(
-      (f) => (f.requester_id === user.id && f.addressee_id === otherId) || (f.requester_id === otherId && f.addressee_id === user.id)
+      (f) =>
+        (f.requester_id === user.id && f.addressee_id === otherId) ||
+        (f.requester_id === otherId && f.addressee_id === user.id)
     );
   }
 
   async function sendFriendRequest(otherId: string) {
-    await supabase.from('friendships').insert({ requester_id: user.id, addressee_id: otherId, status: 'pending' });
+    await supabase
+      .from('friendships')
+      .insert({ requester_id: user.id, addressee_id: otherId, status: 'pending' });
   }
 
   async function acceptFriend(fsId: number) {
@@ -183,7 +206,11 @@ export default function App() {
       setTab('chats');
       return;
     }
-    const { data: found } = await supabase.from('rooms').select('id,title,room_type,dm_key').eq('dm_key', dmKey).maybeSingle();
+    const { data: found } = await supabase
+      .from('rooms')
+      .select('id,title,room_type,dm_key')
+      .eq('dm_key', dmKey)
+      .maybeSingle();
     if (found) {
       setActiveRoom(found as Room);
       setTab('chats');
@@ -220,7 +247,10 @@ export default function App() {
 
   function roomDisplayTitle(room: Room) {
     if (room.room_type === 'dm' && room.dm_key) {
-      const otherId = room.dm_key.replace('dm_', '').split('_').find((id) => id !== user.id);
+      const otherId = room.dm_key
+        .replace('dm_', '')
+        .split('_')
+        .find((id) => id !== user.id);
       const other = profiles.find((p) => p.id === otherId);
       if (other) return other.display_name;
     }
@@ -233,7 +263,10 @@ export default function App() {
     const text = draft.trim();
     setDraft('');
     if (editing) {
-      await supabase.from('messages').update({ body: text, edited_at: new Date().toISOString() }).eq('id', editing.id);
+      await supabase
+        .from('messages')
+        .update({ body: text, edited_at: new Date().toISOString() })
+        .eq('id', editing.id);
       setEditing(null);
       return;
     }
@@ -253,7 +286,7 @@ export default function App() {
     const path = `${user.id}/${Date.now()}-${file.name}`;
     const { error } = await supabase.storage.from('somoy-media').upload(path, file);
     if (error) {
-      setStatus(error.message);
+      setNotice(error.message);
       return;
     }
     const { data } = supabase.storage.from('somoy-media').getPublicUrl(path);
@@ -289,7 +322,9 @@ export default function App() {
   }
 
   async function toggleReaction(msgId: number, emoji: string) {
-    const exists = reactions.find((r) => r.message_id === msgId && r.user_id === user.id && r.emoji === emoji);
+    const exists = reactions.find(
+      (r) => r.message_id === msgId && r.user_id === user.id && r.emoji === emoji
+    );
     if (exists) await supabase.from('reactions').delete().eq('id', exists.id);
     else await supabase.from('reactions').insert({ message_id: msgId, user_id: user.id, emoji });
   }
@@ -309,11 +344,29 @@ export default function App() {
   if (!unlocked) {
     return (
       <div className="app">
-        <div className="auth-wrap">
-          <div className="auth-card">
-            <h2>Somoy Chat Lock</h2>
-            <input type="password" placeholder="PIN লিখুন" value={pinInput} onChange={(e) => setPinInput(e.target.value)} />
-            <button className="btn" onClick={() => { if (pinInput === pinCode) setUnlocked(true); }}>Unlock</button>
+        <div className="auth-page">
+          <div className="auth-box">
+            <div style={{ textAlign: 'center' }}>
+              <div className="avatar lg">SC</div>
+              <h2 style={{ margin: '12px 0 4px' }}>Somoy Chat Lock</h2>
+              <div className="item-sub">অ্যাপ খুলতে আপনার PIN দিন</div>
+            </div>
+            <input
+              className="field"
+              type="password"
+              inputMode="numeric"
+              placeholder="PIN লিখুন"
+              value={pinInput}
+              onChange={(e) => setPinInput(e.target.value)}
+            />
+            <button
+              className="btn full"
+              onClick={() => {
+                if (pinInput === pinCode) setUnlocked(true);
+              }}
+            >
+              Unlock
+            </button>
           </div>
         </div>
       </div>
@@ -321,71 +374,149 @@ export default function App() {
   }
 
   if (!user) {
-    return (
-      <div className="app">
-        <div className="auth-wrap">
-          <form className="auth-card" onSubmit={handleAuth}>
-            <h2>Somoy Chat</h2>
-            <span className="row-sub">Messenger ও WhatsApp স্টাইল রিয়েল-টাইম চ্যাট</span>
-            {authMode === 'signup' && (
-              <input placeholder="আপনার পূর্ণ নাম" value={name} onChange={(e) => setName(e.target.value)} required />
-            )}
-            <input type="email" placeholder="ইমেইল" value={email} onChange={(e) => setEmail(e.target.value)} required />
-            <input type="password" placeholder="পাসওয়ার্ড (কমপক্ষে ৬ অক্ষর)" value={password} onChange={(e) => setPassword(e.target.value)} required />
-            <button className="btn" type="submit">{authMode === 'login' ? 'Login' : 'Create Account'}</button>
-            <button type="button" className="btn ghost" onClick={() => setAuthMode(authMode === 'login' ? 'signup' : 'login')}>
-              {authMode === 'login' ? 'নতুন অ্যাকাউন্ট খুলুন' : 'আগের অ্যাকাউন্টে লগইন করুন'}
-            </button>
-            {status && <small style={{ color: '#53bdeb' }}>{status}</small>}
-          </form>
-        </div>
-      </div>
-    );
+    return <AuthView />;
   }
 
   if (activeRoom) {
     const title = roomDisplayTitle(activeRoom);
-    const visibleMessages = messages.filter((m) => !search.trim() || m.body.toLowerCase().includes(search.toLowerCase()));
+    const visibleMessages = messages.filter(
+      (m) => !search.trim() || m.body.toLowerCase().includes(search.toLowerCase())
+    );
     return (
       <div className="app">
-        <div className="header">
-          <button className="btn ghost" onClick={() => { setActiveRoom(null); setReplyTo(null); setEditing(null); }}>Back</button>
+        <div className="topbar">
+          <button
+            className="btn soft sm"
+            onClick={() => {
+              setActiveRoom(null);
+              setReplyTo(null);
+              setEditing(null);
+              setNotice('');
+            }}
+          >
+            Back
+          </button>
           <div className="avatar sm">{initials(title)}</div>
-          <div className="header-title">
+          <div className="topbar-info">
             <h1>{title}</h1>
-            <span>{typingUsers.length ? `${typingUsers.join(', ')} লিখছেন...` : activeRoom.room_type === 'dm' ? 'Private Chat' : 'Group Chat'}</span>
+            <small>
+              <span className="dot" />
+              {typingUsers.length
+                ? `${typingUsers.join(', ')} লিখছেন...`
+                : activeRoom.room_type === 'dm'
+                  ? 'Private Inbox'
+                  : 'Group Room'}
+            </small>
           </div>
         </div>
 
-        <div className="chat-feed">
-          {visibleMessages.length === 0 && <div className="empty">এখনো কোনো মেসেজ নেই। নিচে লিখে প্রথম মেসেজ পাঠান।</div>}
+        <div className="feed">
+          {notice && <div className="alert">{notice}</div>}
+          {visibleMessages.length === 0 && (
+            <div className="panel" style={{ textAlign: 'center' }}>
+              এখনো কোনো মেসেজ নেই। নিচে লিখে প্রথম মেসেজ পাঠান।
+            </div>
+          )}
           {visibleMessages.map((m) => {
             const mine = m.sender_id === user.id;
             const msgReacts = reactions.filter((r) => r.message_id === m.id);
             return (
               <div key={m.id} className={`bubble ${mine ? 'mine' : ''}`}>
-                {!mine && <div className="sender">{m.sender_name}</div>}
-                {m.reply_preview && <div className="quote">{m.reply_preview}</div>}
-                {m.media_type === 'image' && m.media_url && <img className="media" src={m.media_url} alt={m.body} />}
-                {m.media_type === 'audio' && m.media_url && <audio controls src={m.media_url} />}
-                {m.media_type === 'file' && m.media_url && <a href={m.media_url} target="_blank" rel="noreferrer" style={{ color: '#53bdeb' }}>{m.body}</a>}
-                {m.media_type === 'text' && <div className="msg-text">{m.body}</div>}
-                <div className="msg-actions">
+                {!mine && (
+                  <div style={{ fontSize: '0.73rem', fontWeight: 700, opacity: 0.85, marginBottom: 3 }}>
+                    {m.sender_name}
+                  </div>
+                )}
+                {m.reply_preview && (
+                  <div
+                    style={{
+                      fontSize: '0.74rem',
+                      borderLeft: '3px solid rgba(255,255,255,0.55)',
+                      paddingLeft: 7,
+                      marginBottom: 5,
+                      opacity: 0.85,
+                    }}
+                  >
+                    {m.reply_preview}
+                  </div>
+                )}
+                {m.media_type === 'image' && m.media_url && (
+                  <img
+                    src={m.media_url}
+                    alt={m.body}
+                    style={{ maxWidth: 220, borderRadius: 12, display: 'block', marginTop: 4 }}
+                  />
+                )}
+                {m.media_type === 'audio' && m.media_url && (
+                  <audio controls src={m.media_url} style={{ maxWidth: 215, height: 34, marginTop: 4 }} />
+                )}
+                {m.media_type === 'file' && m.media_url && (
+                  <a href={m.media_url} target="_blank" rel="noreferrer" style={{ color: 'inherit' }}>
+                    {m.body}
+                  </a>
+                )}
+                {m.media_type === 'text' && (
+                  <div style={{ fontSize: '0.93rem', lineHeight: 1.45, wordBreak: 'break-word' }}>
+                    {m.body}
+                  </div>
+                )}
+                <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap', marginTop: 6 }}>
                   {EMOJIS.map((em) => {
                     const cnt = msgReacts.filter((r) => r.emoji === em).length;
                     return (
-                      <button key={em} className="chip-btn" onClick={() => toggleReaction(m.id, em)}>
+                      <button
+                        key={em}
+                        className="btn soft sm"
+                        style={{ padding: '2px 7px', fontSize: '0.7rem' }}
+                        onClick={() => toggleReaction(m.id, em)}
+                      >
                         {em} {cnt > 0 ? cnt : ''}
                       </button>
                     );
                   })}
-                  <button className="chip-btn" onClick={() => setReplyTo(m)}>Reply</button>
-                  {mine && <button className="chip-btn" onClick={() => { setEditing(m); setDraft(m.body); }}>Edit</button>}
-                  {mine && <button className="chip-btn" onClick={() => supabase.from('messages').delete().eq('id', m.id)}>Delete</button>}
+                  <button
+                    className="btn soft sm"
+                    style={{ padding: '2px 7px', fontSize: '0.7rem' }}
+                    onClick={() => setReplyTo(m)}
+                  >
+                    Reply
+                  </button>
+                  {mine && (
+                    <button
+                      className="btn soft sm"
+                      style={{ padding: '2px 7px', fontSize: '0.7rem' }}
+                      onClick={() => {
+                        setEditing(m);
+                        setDraft(m.body);
+                      }}
+                    >
+                      Edit
+                    </button>
+                  )}
+                  {mine && (
+                    <button
+                      className="btn soft sm"
+                      style={{ padding: '2px 7px', fontSize: '0.7rem' }}
+                      onClick={() => supabase.from('messages').delete().eq('id', m.id)}
+                    >
+                      Delete
+                    </button>
+                  )}
                 </div>
-                <div className="msg-meta">
+                <div
+                  style={{
+                    display: 'flex',
+                    justifyContent: 'flex-end',
+                    gap: 6,
+                    fontSize: '0.67rem',
+                    opacity: 0.78,
+                    marginTop: 4,
+                  }}
+                >
                   <span>{m.edited_at ? 'edited' : ''}</span>
-                  <span>{new Date(m.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>
+                  <span>
+                    {new Date(m.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                  </span>
                 </div>
               </div>
             );
@@ -393,14 +524,25 @@ export default function App() {
         </div>
 
         {(replyTo || editing) && (
-          <div className="inline-form">
-            <span className="row-sub" style={{ flex: 1 }}>{editing ? `এডিট: ${editing.body}` : `রিপ্লাই: ${replyTo?.body}`}</span>
-            <button className="chip-btn" onClick={() => { setReplyTo(null); setEditing(null); setDraft(''); }}>Cancel</button>
+          <div className="composer" style={{ paddingTop: 6, paddingBottom: 6 }}>
+            <div className="item-sub" style={{ flex: 1 }}>
+              {editing ? `এডিট: ${editing.body}` : `রিপ্লাই: ${replyTo?.body}`}
+            </div>
+            <button
+              className="btn soft sm"
+              onClick={() => {
+                setReplyTo(null);
+                setEditing(null);
+                setDraft('');
+              }}
+            >
+              Cancel
+            </button>
           </div>
         )}
 
         <form className="composer" onSubmit={sendText}>
-          <label className="btn ghost" style={{ padding: '8px 11px' }}>
+          <label className="btn soft sm" style={{ cursor: 'pointer' }}>
             +
             <input
               type="file"
@@ -408,27 +550,42 @@ export default function App() {
               onChange={(e) => {
                 const f = e.target.files?.[0];
                 if (!f) return;
-                const kind = f.type.startsWith('image/') ? 'image' : f.type.startsWith('audio/') ? 'audio' : 'file';
+                const kind = f.type.startsWith('image/')
+                  ? 'image'
+                  : f.type.startsWith('audio/')
+                    ? 'audio'
+                    : 'file';
                 uploadMedia(f, kind);
               }}
             />
           </label>
-          <button type="button" className="btn ghost" onClick={toggleVoice}>{recording ? 'Stop' : 'Mic'}</button>
+          <button type="button" className="btn soft sm" onClick={toggleVoice}>
+            {recording ? 'Stop' : 'Mic'}
+          </button>
           <input
+            className="field"
             placeholder="মেসেজ লিখুন..."
             value={draft}
             onChange={(e) => {
               setDraft(e.target.value);
-              supabase.channel(`somoy-room-${activeRoom.id}`).send({ type: 'broadcast', event: 'typing', payload: { user: myName } });
+              supabase
+                .channel(`somoy-room-${activeRoom.id}`)
+                .send({ type: 'broadcast', event: 'typing', payload: { user: myName } });
             }}
           />
-          <button className="btn" type="submit">{editing ? 'Save' : 'Send'}</button>
+          <button className="btn sm" type="submit">
+            {editing ? 'Save' : 'Send'}
+          </button>
         </form>
       </div>
     );
   }
 
-  const others = profiles.filter((p) => p.id !== user.id && (!search.trim() || `${p.display_name} ${p.username}`.toLowerCase().includes(search.toLowerCase())));
+  const others = profiles.filter(
+    (p) =>
+      p.id !== user.id &&
+      (!search.trim() || `${p.display_name} ${p.username}`.toLowerCase().includes(search.toLowerCase()))
+  );
   const incomingRequests = friendships.filter((f) => f.addressee_id === user.id && f.status === 'pending');
   const myFriends = others.filter((p) => relationWith(p.id)?.status === 'accepted');
   const myRooms = rooms.filter((r) => {
@@ -439,57 +596,79 @@ export default function App() {
 
   return (
     <div className="app">
-      <div className="header">
+      <div className="topbar">
         <div className="avatar sm">{initials(myName)}</div>
-        <div className="header-title">
+        <div className="topbar-info">
           <h1>Somoy Chat</h1>
-          <span>{myName} • অনলাইন: {onlineIds.length || 1}</span>
+          <small>
+            <span className="dot" />
+            {myName} • অনলাইন: {onlineIds.length || 1}
+          </small>
         </div>
-        <button className="btn ghost" onClick={() => refreshDirectory(user)}>Refresh</button>
+        <button className="btn soft sm" onClick={() => refreshDirectory(user)}>
+          Sync
+        </button>
       </div>
 
-      <div className="search-box">
-        <input placeholder="মানুষ, ইউজারনেম বা চ্যাট খুঁজুন..." value={search} onChange={(e) => setSearch(e.target.value)} />
-      </div>
+      {tab !== 'settings' && (
+        <div className="search-wrap">
+          <input
+            placeholder="বন্ধু, ইউজারনেম বা চ্যাট খুঁজুন..."
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+          />
+        </div>
+      )}
 
       <div className="scroll">
         {tab === 'chats' && (
           <>
-            <form className="inline-form" onSubmit={createGroup}>
-              <input placeholder="নতুন গ্রুপের নাম..." value={newGroupName} onChange={(e) => setNewGroupName(e.target.value)} />
-              <button className="btn" type="submit">+ Group</button>
+            <form className="panel" onSubmit={createGroup} style={{ display: 'flex', gap: 8 }}>
+              <input
+                className="field"
+                placeholder="নতুন গ্রুপের নাম..."
+                value={newGroupName}
+                onChange={(e) => setNewGroupName(e.target.value)}
+              />
+              <button className="btn sm" type="submit">
+                + Group
+              </button>
             </form>
 
             {myFriends.length > 0 && (
               <>
-                <div className="section-label">Friends (ট্যাপ করে সরাসরি মেসেজ করুন)</div>
+                <div className="section-title">Friends ({myFriends.length})</div>
                 {myFriends.map((f) => (
-                  <div key={f.id} className="row" onClick={() => openDirectChat(f)}>
+                  <div key={f.id} className="list-item" onClick={() => openDirectChat(f)}>
                     <div className="avatar">{initials(f.display_name)}</div>
-                    <div className="row-body">
-                      <div className="row-name">{f.display_name}</div>
-                      <div className="row-sub">@{f.username} • {onlineIds.includes(f.id) ? 'Online' : 'Offline'}</div>
+                    <div className="item-main">
+                      <div className="item-title">{f.display_name}</div>
+                      <div className="item-sub">
+                        @{f.username} • {onlineIds.includes(f.id) ? 'Online' : 'Offline'}
+                      </div>
                     </div>
-                    <span className="badge">Message</span>
+                    <span className="btn sm">Chat</span>
                   </div>
                 ))}
               </>
             )}
 
-            <div className="section-label">Recent Chats ও Groups</div>
-            {myRooms.length === 0 && <div className="empty">People ট্যাব থেকে কাউকে Add Friend করে চ্যাট শুরু করুন।</div>}
+            <div className="section-title">Recent Chats ও Groups</div>
+            {myRooms.length === 0 && (
+              <div className="panel" style={{ textAlign: 'center' }}>
+                People ট্যাব থেকে কাউকে Add Friend করে চ্যাট শুরু করুন।
+              </div>
+            )}
             {myRooms.map((r) => {
               const title = roomDisplayTitle(r);
               return (
-                <div key={r.id} className="row" onClick={() => setActiveRoom(r)}>
+                <div key={r.id} className="list-item" onClick={() => setActiveRoom(r)}>
                   <div className="avatar">{initials(title)}</div>
-                  <div className="row-body">
-                    <div className="row-top">
-                      <span className="row-name">{title}</span>
-                      <span className="badge">{r.room_type.toUpperCase()}</span>
-                    </div>
-                    <div className="row-sub">{r.room_type === 'dm' ? 'Direct Inbox' : 'Group Room'}</div>
+                  <div className="item-main">
+                    <div className="item-title">{title}</div>
+                    <div className="item-sub">{r.room_type === 'dm' ? 'Direct Inbox' : 'Group Room'}</div>
                   </div>
+                  <span className="btn soft sm">{r.room_type.toUpperCase()}</span>
                 </div>
               );
             })}
@@ -500,46 +679,66 @@ export default function App() {
           <>
             {incomingRequests.length > 0 && (
               <>
-                <div className="section-label">Friend Requests ({incomingRequests.length})</div>
+                <div className="section-title">Friend Requests ({incomingRequests.length})</div>
                 {incomingRequests.map((req) => {
                   const sender = profiles.find((p) => p.id === req.requester_id);
                   if (!sender) return null;
                   return (
-                    <div key={req.id} className="row">
+                    <div key={req.id} className="list-item">
                       <div className="avatar">{initials(sender.display_name)}</div>
-                      <div className="row-body">
-                        <div className="row-name">{sender.display_name}</div>
-                        <div className="row-sub">@{sender.username}</div>
+                      <div className="item-main">
+                        <div className="item-title">{sender.display_name}</div>
+                        <div className="item-sub">@{sender.username}</div>
                       </div>
-                      <button className="btn" onClick={() => acceptFriend(req.id)}>Accept</button>
-                      <button className="btn danger" onClick={() => removeFriend(req.id)}>Delete</button>
+                      <button className="btn sm" onClick={() => acceptFriend(req.id)}>
+                        Accept
+                      </button>
+                      <button className="btn danger sm" onClick={() => removeFriend(req.id)}>
+                        Delete
+                      </button>
                     </div>
                   );
                 })}
               </>
             )}
 
-            <div className="section-label">সব ইউজার ({others.length})</div>
-            {others.length === 0 && <div className="empty">অন্য কোনো ইউজার এখনো সাইন আপ করেনি। দ্বিতীয় অ্যাকাউন্ট খুললেই এখানে দেখা যাবে।</div>}
+            <div className="section-title">সব ইউজার ({others.length})</div>
+            {others.length === 0 && (
+              <div className="panel" style={{ textAlign: 'center' }}>
+                দ্বিতীয় অ্যাকাউন্ট সাইন আপ করলেই এখানে দেখা যাবে।
+              </div>
+            )}
             {others.map((p) => {
               const rel = relationWith(p.id);
               const isOnline = onlineIds.includes(p.id);
               return (
-                <div key={p.id} className="row">
+                <div key={p.id} className="list-item">
                   <div className="avatar">{initials(p.display_name)}</div>
-                  <div className="row-body">
-                    <div className="row-name">{p.display_name}</div>
-                    <div className="row-sub">@{p.username} • {isOnline ? 'Online' : p.bio}</div>
+                  <div className="item-main">
+                    <div className="item-title">{p.display_name}</div>
+                    <div className="item-sub">
+                      @{p.username} • {isOnline ? 'Online' : p.bio}
+                    </div>
                   </div>
-                  {!rel && <button className="btn" onClick={() => sendFriendRequest(p.id)}>Add Friend</button>}
+                  {!rel && (
+                    <button className="btn sm" onClick={() => sendFriendRequest(p.id)}>
+                      Add
+                    </button>
+                  )}
                   {rel?.status === 'pending' && rel.requester_id === user.id && (
-                    <button className="btn ghost" onClick={() => removeFriend(rel.id)}>Requested</button>
+                    <button className="btn soft sm" onClick={() => removeFriend(rel.id)}>
+                      Sent
+                    </button>
                   )}
                   {rel?.status === 'pending' && rel.addressee_id === user.id && (
-                    <button className="btn" onClick={() => acceptFriend(rel.id)}>Accept</button>
+                    <button className="btn sm" onClick={() => acceptFriend(rel.id)}>
+                      Accept
+                    </button>
                   )}
                   {rel?.status === 'accepted' && (
-                    <button className="btn" onClick={() => openDirectChat(p)}>Message</button>
+                    <button className="btn sm" onClick={() => openDirectChat(p)}>
+                      Chat
+                    </button>
                   )}
                 </div>
               );
@@ -549,17 +748,28 @@ export default function App() {
 
         {tab === 'stories' && (
           <>
-            <form className="inline-form" onSubmit={postStory}>
-              <input placeholder="24 ঘণ্টার স্ট্যাটাস লিখুন..." value={storyText} onChange={(e) => setStoryText(e.target.value)} />
-              <button className="btn" type="submit">Post</button>
+            <form className="panel" onSubmit={postStory} style={{ display: 'flex', gap: 8 }}>
+              <input
+                className="field"
+                placeholder="24 ঘণ্টার স্ট্যাটাস লিখুন..."
+                value={storyText}
+                onChange={(e) => setStoryText(e.target.value)}
+              />
+              <button className="btn sm" type="submit">
+                Post
+              </button>
             </form>
-            {stories.length === 0 && <div className="empty">এখনো কোনো স্টোরি নেই।</div>}
+            {stories.length === 0 && (
+              <div className="panel" style={{ textAlign: 'center' }}>
+                এখনো কোনো স্টোরি নেই।
+              </div>
+            )}
             {stories.map((s) => (
-              <div key={s.id} className="row">
+              <div key={s.id} className="list-item">
                 <div className="avatar">{initials(s.author_name)}</div>
-                <div className="row-body">
-                  <div className="row-name">{s.author_name}</div>
-                  <div className="row-sub">{s.caption}</div>
+                <div className="item-main">
+                  <div className="item-title">{s.author_name}</div>
+                  <div className="item-sub">{s.caption}</div>
                 </div>
               </div>
             ))}
@@ -567,28 +777,31 @@ export default function App() {
         )}
 
         {tab === 'settings' && (
-          <div style={{ padding: 14, display: 'flex', flexDirection: 'column', gap: 10 }}>
-            <input placeholder="Display Name" value={name} onChange={(e) => setName(e.target.value)} />
-            <input placeholder="Bio" value={bio} onChange={(e) => setBio(e.target.value)} />
-            <button className="btn" onClick={() => refreshDirectory(user)}>Save Profile</button>
-            <button className="btn ghost" onClick={() => document.body.classList.toggle('light')}>Dark / Light থিম বদলান</button>
-            <div style={{ display: 'flex', gap: 8 }}>
-              <input style={{ flex: 1 }} placeholder="App Lock PIN" value={pinCode} onChange={(e) => setPinCode(e.target.value)} />
-              <button className="btn" onClick={() => localStorage.setItem('somoy_pin', pinCode)}>Save PIN</button>
-            </div>
-            <a href={`${REPO_URL}/releases`} target="_blank" rel="noreferrer" style={{ color: '#53bdeb', fontSize: '0.86rem' }}>Check Updates (GitHub Releases)</a>
-            <button className="btn danger" onClick={() => supabase.auth.signOut()}>Logout ({myName})</button>
-          </div>
+          <SettingsView
+            user={user}
+            displayName={myName}
+            username={myUsername}
+            bio={myBio}
+            pinCode={pinCode}
+            onPinChange={(nextPin) => setPinCode(nextPin)}
+            onSaved={() => refreshDirectory(user)}
+          />
         )}
       </div>
 
-      <div className="bottom-nav">
-        <button className={`nav-item ${tab === 'chats' ? 'active' : ''}`} onClick={() => setTab('chats')}>Chats</button>
-        <button className={`nav-item ${tab === 'people' ? 'active' : ''}`} onClick={() => setTab('people')}>
+      <div className="nav">
+        <button className={tab === 'chats' ? 'active' : ''} onClick={() => setTab('chats')}>
+          Chats
+        </button>
+        <button className={tab === 'people' ? 'active' : ''} onClick={() => setTab('people')}>
           People {incomingRequests.length > 0 ? `(${incomingRequests.length})` : ''}
         </button>
-        <button className={`nav-item ${tab === 'stories' ? 'active' : ''}`} onClick={() => setTab('stories')}>Stories</button>
-        <button className={`nav-item ${tab === 'settings' ? 'active' : ''}`} onClick={() => setTab('settings')}>Settings</button>
+        <button className={tab === 'stories' ? 'active' : ''} onClick={() => setTab('stories')}>
+          Stories
+        </button>
+        <button className={tab === 'settings' ? 'active' : ''} onClick={() => setTab('settings')}>
+          Settings
+        </button>
       </div>
     </div>
   );
