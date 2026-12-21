@@ -1,5 +1,23 @@
 import { useEffect, useRef, useState } from 'react';
 import { SplashScreen } from '@capacitor/splash-screen';
+import { AnimatePresence, motion } from 'framer-motion';
+import EmojiPicker, { Theme } from 'emoji-picker-react';
+import {
+  ArrowLeft,
+  CheckCheck,
+  MessageCircle,
+  Mic,
+  Paperclip,
+  RefreshCw,
+  Send,
+  Settings,
+  Smile,
+  Sparkles,
+  Square,
+  UserCheck,
+  UserPlus,
+  Users,
+} from 'lucide-react';
 import { supabase } from './supabase';
 import AuthView from './AuthView';
 import SettingsView from './SettingsView';
@@ -47,6 +65,7 @@ export default function App() {
   const [storyText, setStoryText] = useState('');
   const [replyTo, setReplyTo] = useState<Msg | null>(null);
   const [editing, setEditing] = useState<Msg | null>(null);
+  const [showEmoji, setShowEmoji] = useState(false);
   const [typingUsers, setTypingUsers] = useState<string[]>([]);
   const [onlineIds, setOnlineIds] = useState<string[]>([]);
   const [recording, setRecording] = useState(false);
@@ -121,7 +140,7 @@ export default function App() {
           .then(({ data }) => setFriendships((data as Friendship[]) ?? []));
       })
       .subscribe(async (st) => {
-        if (st === 'SUBRBRIBED') await presence.track({ name: myName });
+        if (st === 'SUBSCRIBED') await presence.track({ name: myName });
       });
     return () => {
       supabase.removeChannel(presence);
@@ -262,6 +281,7 @@ export default function App() {
     if (!draft.trim() || !activeRoom) return;
     const text = draft.trim();
     setDraft('');
+    setShowEmoji(false);
     if (editing) {
       await supabase
         .from('messages')
@@ -347,7 +367,9 @@ export default function App() {
         <div className="auth-page">
           <div className="auth-box">
             <div style={{ textAlign: 'center' }}>
-              <div className="avatar lg">RB</div>
+              <div className="ring" style={{ display: 'inline-block' }}>
+                <div className="avatar lg">RBR</div>
+              </div>
               <h2 style={{ margin: '12px 0 4px' }}>RBR Chat Lock</h2>
               <div className="item-sub">অ্যাপ খুলতে আপনার PIN দিন</div>
             </div>
@@ -382,21 +404,27 @@ export default function App() {
     const visibleMessages = messages.filter(
       (m) => !search.trim() || m.body.toLowerCase().includes(search.toLowerCase())
     );
+    const isLight = document.body.classList.contains('light');
     return (
       <div className="app">
         <div className="topbar">
           <button
-            className="btn soft sm"
+            type="button"
+            className="icon-btn"
+            aria-label="Back"
             onClick={() => {
               setActiveRoom(null);
               setReplyTo(null);
               setEditing(null);
+              setShowEmoji(false);
               setNotice('');
             }}
           >
-            Back
+            <ArrowLeft size={18} />
           </button>
-          <div className="avatar sm">{initials(title)}</div>
+          <div className="ring">
+            <div className="avatar sm">{initials(title)}</div>
+          </div>
           <div className="topbar-info">
             <h1>{title}</h1>
             <small>
@@ -414,16 +442,22 @@ export default function App() {
           {notice && <div className="alert">{notice}</div>}
           {visibleMessages.length === 0 && (
             <div className="panel" style={{ textAlign: 'center' }}>
-              এখনো কোনো মেসেজ নেই। নিচে লিখে প্রথম মেসেজ পাঠান।
+              <div className="item-sub">এখনো কোনো মেসেজ নেই। নিচে লিখে প্রথম মেসেজ পাঠান।</div>
             </div>
           )}
           {visibleMessages.map((m) => {
             const mine = m.sender_id === user.id;
             const msgReacts = reactions.filter((r) => r.message_id === m.id);
             return (
-              <div key={m.id} className={`bubble ${mine ? 'mine' : ''}`}>
+              <motion.div
+                key={m.id}
+                initial={{ opacity: 0, y: 8, scale: 0.98 }}
+                animate={{ opacity: 1, y: 0, scale: 1 }}
+                transition={{ duration: 0.16 }}
+                className={`bubble ${mine ? 'mine' : ''}`}
+              >
                 {!mine && (
-                  <div style={{ fontSize: '0.73rem', fontWeight: 700, opacity: 0.85, marginBottom: 3 }}>
+                  <div style={{ fontSize: '0.73rem', fontWeight: 700, opacity: 0.88, marginBottom: 3 }}>
                     {m.sender_name}
                   </div>
                 )}
@@ -448,7 +482,7 @@ export default function App() {
                   />
                 )}
                 {m.media_type === 'audio' && m.media_url && (
-                  <audio controls src={m.media_url} style={{ maxWidth: 215, height: 34, marginTop: 4 }} />
+                  <audio controls src={m.media_url} style={{ maxWidth: 220, height: 34, marginTop: 4 }} />
                 )}
                 {m.media_type === 'file' && m.media_url && (
                   <a href={m.media_url} target="_blank" rel="noreferrer" style={{ color: 'inherit' }}>
@@ -466,6 +500,7 @@ export default function App() {
                     return (
                       <button
                         key={em}
+                        type="button"
                         className="btn soft sm"
                         style={{ padding: '2px 7px', fontSize: '0.7rem' }}
                         onClick={() => toggleReaction(m.id, em)}
@@ -475,6 +510,7 @@ export default function App() {
                     );
                   })}
                   <button
+                    type="button"
                     className="btn soft sm"
                     style={{ padding: '2px 7px', fontSize: '0.7rem' }}
                     onClick={() => setReplyTo(m)}
@@ -483,6 +519,7 @@ export default function App() {
                   </button>
                   {mine && (
                     <button
+                      type="button"
                       className="btn soft sm"
                       style={{ padding: '2px 7px', fontSize: '0.7rem' }}
                       onClick={() => {
@@ -495,6 +532,7 @@ export default function App() {
                   )}
                   {mine && (
                     <button
+                      type="button"
                       className="btn soft sm"
                       style={{ padding: '2px 7px', fontSize: '0.7rem' }}
                       onClick={() => supabase.from('messages').delete().eq('id', m.id)}
@@ -507,9 +545,10 @@ export default function App() {
                   style={{
                     display: 'flex',
                     justifyContent: 'flex-end',
-                    gap: 6,
+                    alignItems: 'center',
+                    gap: 4,
                     fontSize: '0.67rem',
-                    opacity: 0.78,
+                    opacity: 0.82,
                     marginTop: 4,
                   }}
                 >
@@ -517,8 +556,9 @@ export default function App() {
                   <span>
                     {new Date(m.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
                   </span>
+                  {mine && <CheckCheck size={13} />}
                 </div>
-              </div>
+              </motion.div>
             );
           })}
         </div>
@@ -529,6 +569,7 @@ export default function App() {
               {editing ? `এডিট: ${editing.body}` : `রিপ্লাই: ${replyTo?.body}`}
             </div>
             <button
+              type="button"
               className="btn soft sm"
               onClick={() => {
                 setReplyTo(null);
@@ -541,9 +582,28 @@ export default function App() {
           </div>
         )}
 
+        {showEmoji && (
+          <div className="emoji-drawer">
+            <EmojiPicker
+              theme={isLight ? Theme.LIGHT : Theme.DARK}
+              width="100%"
+              height={290}
+              onEmojiClick={(item) => setDraft((prev) => prev + item.emoji)}
+            />
+          </div>
+        )}
+
         <form className="composer" onSubmit={sendText}>
-          <label className="btn soft sm" style={{ cursor: 'pointer' }}>
-            +
+          <button
+            type="button"
+            className="icon-btn"
+            aria-label="Emoji"
+            onClick={() => setShowEmoji((v) => !v)}
+          >
+            <Smile size={18} />
+          </button>
+          <label className="icon-btn" aria-label="Attach file">
+            <Paperclip size={18} />
             <input
               type="file"
               hidden
@@ -559,9 +619,6 @@ export default function App() {
               }}
             />
           </label>
-          <button type="button" className="btn soft sm" onClick={toggleVoice}>
-            {recording ? 'Stop' : 'Mic'}
-          </button>
           <input
             className="field"
             placeholder="মেসেজ লিখুন..."
@@ -573,8 +630,16 @@ export default function App() {
                 .send({ type: 'broadcast', event: 'typing', payload: { user: myName } });
             }}
           />
-          <button className="btn sm" type="submit">
-            {editing ? 'Save' : 'Send'}
+          <button
+            type="button"
+            className="icon-btn"
+            aria-label="Voice message"
+            onClick={toggleVoice}
+          >
+            {recording ? <Square size={16} /> : <Mic size={18} />}
+          </button>
+          <button className="icon-btn send" type="submit" aria-label="Send">
+            <Send size={17} />
           </button>
         </form>
       </div>
@@ -597,7 +662,9 @@ export default function App() {
   return (
     <div className="app">
       <div className="topbar">
-        <div className="avatar sm">{initials(myName)}</div>
+        <div className="ring">
+          <div className="avatar sm">{initials(myName)}</div>
+        </div>
         <div className="topbar-info">
           <h1>RBR Chat</h1>
           <small>
@@ -605,8 +672,13 @@ export default function App() {
             {myName} • অনলাইন: {onlineIds.length || 1}
           </small>
         </div>
-        <button className="btn soft sm" onClick={() => refreshDirectory(user)}>
-          Sync
+        <button
+          type="button"
+          className="icon-btn"
+          aria-label="Sync"
+          onClick={() => refreshDirectory(user)}
+        >
+          <RefreshCw size={17} />
         </button>
       </div>
 
@@ -621,188 +693,212 @@ export default function App() {
       )}
 
       <div className="scroll">
-        {tab === 'chats' && (
-          <>
-            <form className="panel" onSubmit={createGroup} style={{ display: 'flex', gap: 8 }}>
-              <input
-                className="field"
-                placeholder="নতুন গ্রুপের নাম..."
-                value={newGroupName}
-                onChange={(e) => setNewGroupName(e.target.value)}
-              />
-              <button className="btn sm" type="submit">
-                + Group
-              </button>
-            </form>
-
-            {myFriends.length > 0 && (
+        <AnimatePresence mode="wait">
+          <motion.div
+            key={tab}
+            initial={{ opacity: 0, y: 6 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -4 }}
+            transition={{ duration: 0.15 }}
+          >
+            {tab === 'chats' && (
               <>
-                <div className="section-title">Friends ({myFriends.length})</div>
-                {myFriends.map((f) => (
-                  <div key={f.id} className="list-item" onClick={() => openDirectChat(f)}>
-                    <div className="avatar">{initials(f.display_name)}</div>
-                    <div className="item-main">
-                      <div className="item-title">{f.display_name}</div>
-                      <div className="item-sub">
-                        @{f.username} • {onlineIds.includes(f.id) ? 'Online' : 'Offline'}
+                <form className="panel row-inline" onSubmit={createGroup}>
+                  <input
+                    className="field"
+                    placeholder="নতুন গ্রুপের নাম..."
+                    value={newGroupName}
+                    onChange={(e) => setNewGroupName(e.target.value)}
+                  />
+                  <button className="btn sm" type="submit">
+                    + Group
+                  </button>
+                </form>
+
+                {myFriends.length > 0 && (
+                  <>
+                    <div className="section-title">Friends ({myFriends.length})</div>
+                    {myFriends.map((f) => (
+                      <div key={f.id} className="list-item" onClick={() => openDirectChat(f)}>
+                        <div className="ring">
+                          <div className="avatar sm">{initials(f.display_name)}</div>
+                        </div>
+                        <div className="item-main">
+                          <div className="item-title">{f.display_name}</div>
+                          <div className="item-sub">
+                            @{f.username} • {onlineIds.includes(f.id) ? 'Online' : 'Offline'}
+                          </div>
+                        </div>
+                        <button className="btn sm" type="button">
+                          Chat
+                        </button>
                       </div>
-                    </div>
-                    <span className="btn sm">Chat</span>
-                  </div>
-                ))}
-              </>
-            )}
+                    ))}
+                  </>
+                )}
 
-            <div className="section-title">Recent Chats ও Groups</div>
-            {myRooms.length === 0 && (
-              <div className="panel" style={{ textAlign: 'center' }}>
-                People ট্যাব থেকে কাউকে Add Friend করে চ্যাট শুরু করুন।
-              </div>
-            )}
-            {myRooms.map((r) => {
-              const title = roomDisplayTitle(r);
-              return (
-                <div key={r.id} className="list-item" onClick={() => setActiveRoom(r)}>
-                  <div className="avatar">{initials(title)}</div>
-                  <div className="item-main">
-                    <div className="item-title">{title}</div>
-                    <div className="item-sub">{r.room_type === 'dm' ? 'Direct Inbox' : 'Group Room'}</div>
+                <div className="section-title">Recent Chats ও Groups</div>
+                {myRooms.length === 0 && (
+                  <div className="panel" style={{ textAlign: 'center' }}>
+                    <div className="item-sub">People ট্যাব থেকে কাউকে Add করে চ্যাট শুরু করুন।</div>
                   </div>
-                  <span className="btn soft sm">{r.room_type.toUpperCase()}</span>
-                </div>
-              );
-            })}
-          </>
-        )}
-
-        {tab === 'people' && (
-          <>
-            {incomingRequests.length > 0 && (
-              <>
-                <div className="section-title">Friend Requests ({incomingRequests.length})</div>
-                {incomingRequests.map((req) => {
-                  const sender = profiles.find((p) => p.id === req.requester_id);
-                  if (!sender) return null;
+                )}
+                {myRooms.map((r) => {
+                  const title = roomDisplayTitle(r);
                   return (
-                    <div key={req.id} className="list-item">
-                      <div className="avatar">{initials(sender.display_name)}</div>
+                    <div key={r.id} className="list-item" onClick={() => setActiveRoom(r)}>
+                      <div className="avatar sm">{initials(title)}</div>
                       <div className="item-main">
-                        <div className="item-title">{sender.display_name}</div>
-                        <div className="item-sub">@{sender.username}</div>
+                        <div className="item-title">{title}</div>
+                        <div className="item-sub">{r.room_type === 'dm' ? 'Direct Inbox' : 'Group Room'}</div>
                       </div>
-                      <button className="btn sm" onClick={() => acceptFriend(req.id)}>
-                        Accept
-                      </button>
-                      <button className="btn danger sm" onClick={() => removeFriend(req.id)}>
-                        Delete
-                      </button>
+                      <span className="btn soft sm">{r.room_type.toUpperCase()}</span>
                     </div>
                   );
                 })}
               </>
             )}
 
-            <div className="section-title">সব ইউজার ({others.length})</div>
-            {others.length === 0 && (
-              <div className="panel" style={{ textAlign: 'center' }}>
-                দ্বিতীয় অ্যাকাউন্ট সাইন আপ করলেই এখানে দেখা যাবে।
-              </div>
+            {tab === 'people' && (
+              <>
+                {incomingRequests.length > 0 && (
+                  <>
+                    <div className="section-title">Friend Requests ({incomingRequests.length})</div>
+                    {incomingRequests.map((req) => {
+                      const sender = profiles.find((p) => p.id === req.requester_id);
+                      if (!sender) return null;
+                      return (
+                        <div key={req.id} className="list-item">
+                          <div className="avatar sm">{initials(sender.display_name)}</div>
+                          <div className="item-main">
+                            <div className="item-title">{sender.display_name}</div>
+                            <div className="item-sub">@{sender.username}</div>
+                          </div>
+                          <button type="button" className="btn sm" onClick={() => acceptFriend(req.id)}>
+                            Accept
+                          </button>
+                          <button type="button" className="btn danger sm" onClick={() => removeFriend(req.id)}>
+                            Delete
+                          </button>
+                        </div>
+                      );
+                    })}
+                  </>
+                )}
+
+                <div className="section-title">সব ইউজার ({others.length})</div>
+                {others.length === 0 && (
+                  <div className="panel" style={{ textAlign: 'center' }}>
+                    <div className="item-sub">দ্বিতীয় অ্যাকাউন্ট সাইন আপ করলেই এখানে দেখা যাবে।</div>
+                  </div>
+                )}
+                {others.map((p) => {
+                  const rel = relationWith(p.id);
+                  const isOnline = onlineIds.includes(p.id);
+                  return (
+                    <div key={p.id} className="list-item">
+                      <div className="ring">
+                        <div className="avatar sm">{initials(p.display_name)}</div>
+                      </div>
+                      <div className="item-main">
+                        <div className="item-title">{p.display_name}</div>
+                        <div className="item-sub">
+                          @{p.username} • {isOnline ? 'Online' : p.bio}
+                        </div>
+                      </div>
+                      {!rel && (
+                        <button type="button" className="btn sm row-inline" onClick={() => sendFriendRequest(p.id)}>
+                          <UserPlus size={14} /> Add
+                        </button>
+                      )}
+                      {rel?.status === 'pending' && rel.requester_id === user.id && (
+                        <button type="button" className="btn soft sm" onClick={() => removeFriend(rel.id)}>
+                          Sent
+                        </button>
+                      )}
+                      {rel?.status === 'pending' && rel.addressee_id === user.id && (
+                        <button type="button" className="btn sm row-inline" onClick={() => acceptFriend(rel.id)}>
+                          <UserCheck size={14} /> Accept
+                        </button>
+                      )}
+                      {rel?.status === 'accepted' && (
+                        <button type="button" className="btn sm" onClick={() => openDirectChat(p)}>
+                          Chat
+                        </button>
+                      )}
+                    </div>
+                  );
+                })}
+              </>
             )}
-            {others.map((p) => {
-              const rel = relationWith(p.id);
-              const isOnline = onlineIds.includes(p.id);
-              return (
-                <div key={p.id} className="list-item">
-                  <div className="avatar">{initials(p.display_name)}</div>
-                  <div className="item-main">
-                    <div className="item-title">{p.display_name}</div>
-                    <div className="item-sub">
-                      @{p.username} • {isOnline ? 'Online' : p.bio}
+
+            {tab === 'stories' && (
+              <>
+                <form className="panel row-inline" onSubmit={postStory}>
+                  <input
+                    className="field"
+                    placeholder="24 ঘণ্টার স্ট্যাটাস লিখুন..."
+                    value={storyText}
+                    onChange={(e) => setStoryText(e.target.value)}
+                  />
+                  <button className="btn sm" type="submit">
+                    Post
+                  </button>
+                </form>
+                {stories.length === 0 && (
+                  <div className="panel" style={{ textAlign: 'center' }}>
+                    <div className="item-sub">এখনো কোনো স্টোরি নেই।</div>
+                  </div>
+                )}
+                {stories.map((s) => (
+                  <div key={s.id} className="list-item">
+                    <div className="ring">
+                      <div className="avatar sm">{initials(s.author_name)}</div>
+                    </div>
+                    <div className="item-main">
+                      <div className="item-title">{s.author_name}</div>
+                      <div className="item-sub">{s.caption}</div>
                     </div>
                   </div>
-                  {!rel && (
-                    <button className="btn sm" onClick={() => sendFriendRequest(p.id)}>
-                      Add
-                    </button>
-                  )}
-                  {rel?.status === 'pending' && rel.requester_id === user.id && (
-                    <button className="btn soft sm" onClick={() => removeFriend(rel.id)}>
-                      Sent
-                    </button>
-                  )}
-                  {rel?.status === 'pending' && rel.addressee_id === user.id && (
-                    <button className="btn sm" onClick={() => acceptFriend(rel.id)}>
-                      Accept
-                    </button>
-                  )}
-                  {rel?.status === 'accepted' && (
-                    <button className="btn sm" onClick={() => openDirectChat(p)}>
-                      Chat
-                    </button>
-                  )}
-                </div>
-              );
-            })}
-          </>
-        )}
-
-        {tab === 'stories' && (
-          <>
-            <form className="panel" onSubmit={postStory} style={{ display: 'flex', gap: 8 }}>
-              <input
-                className="field"
-                placeholder="24 ঘণ্টার স্ট্যাটাস লিখুন..."
-                value={storyText}
-                onChange={(e) => setStoryText(e.target.value)}
-              />
-              <button className="btn sm" type="submit">
-                Post
-              </button>
-            </form>
-            {stories.length === 0 && (
-              <div className="panel" style={{ textAlign: 'center' }}>
-                এখনো কোনো স্টোরি নেই।
-              </div>
+                ))}
+              </>
             )}
-            {stories.map((s) => (
-              <div key={s.id} className="list-item">
-                <div className="avatar">{initials(s.author_name)}</div>
-                <div className="item-main">
-                  <div className="item-title">{s.author_name}</div>
-                  <div className="item-sub">{s.caption}</div>
-                </div>
-              </div>
-            ))}
-          </>
-        )}
 
-        {tab === 'settings' && (
-          <SettingsView
-            user={user}
-            displayName={myName}
-            username={myUsername}
-            bio={myBio}
-            pinCode={pinCode}
-            onPinChange={(nextPin) => setPinCode(nextPin)}
-            onSaved={() => refreshDirectory(user)}
-          />
-        )}
+            {tab === 'settings' && (
+              <SettingsView
+                user={user}
+                displayName={myName}
+                username={myUsername}
+                bio={myBio}
+                pinCode={pinCode}
+                onPinChange={(nextPin) => setPinCode(nextPin)}
+                onSaved={() => refreshDirectory(user)}
+              />
+            )}
+          </motion.div>
+        </AnimatePresence>
       </div>
 
-      <div className="dock-wrap"><nav className="nav">
-        <button className={tab === 'chats' ? 'active' : ''} onClick={() => setTab('chats')}>
-          Chats
-        </button>
-        <button className={tab === 'people' ? 'active' : ''} onClick={() => setTab('people')}>
-          People {incomingRequests.length > 0 ? `(${incomingRequests.length})` : ''}
-        </button>
-        <button className={tab === 'stories' ? 'active' : ''} onClick={() => setTab('stories')}>
-          Stories
-        </button>
-        <button className={tab === 'settings' ? 'active' : ''} onClick={() => setTab('settings')}>
-          Settings
-        </button>
-      </nav></div>
+      <div className="dock-wrap">
+        <nav className="nav">
+          <button type="button" className={tab === 'chats' ? 'active' : ''} onClick={() => setTab('chats')}>
+            <MessageCircle size={19} />
+            <span>Chats</span>
+          </button>
+          <button type="button" className={tab === 'people' ? 'active' : ''} onClick={() => setTab('people')}>
+            <Users size={19} />
+            <span>People{incomingRequests.length > 0 ? ` (${incomingRequests.length})` : ''}</span>
+          </button>
+          <button type="button" className={tab === 'stories' ? 'active' : ''} onClick={() => setTab('stories')}>
+            <Sparkles size={19} />
+            <span>Stories</span>
+          </button>
+          <button type="button" className={tab === 'settings' ? 'active' : ''} onClick={() => setTab('settings')}>
+            <Settings size={19} />
+            <span>Settings</span>
+          </button>
+        </nav>
+      </div>
     </div>
   );
 }
