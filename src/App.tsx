@@ -802,7 +802,7 @@ export default function App() {
         <button className={tab === 'settings' ? 'active' : ''} onClick={() => setTab('settings')}>
           Settings
         </button>
-      </div>
+      </nav></div>
     </div>
   );
 }
